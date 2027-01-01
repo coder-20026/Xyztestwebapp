@@ -15,6 +15,13 @@ jobs:
       - uses: gradle/actions/setup-gradle@v5
         with:
           gradle-version: '8.9'
+      - name: Check Firebase key format (value print nahi hoti)
+        env:
+          KEY: ${{ secrets.FIREBASE_API_KEY }}
+        run: |
+          echo "length=${#KEY}"
+          [[ "$KEY" == AIza* ]] && echo "starts with AIza: yes" || echo "::warning::Key AIza se shuru nahi hoti"
+          [[ "$KEY" =~ [[:space:]\"\'=,] ]] && echo "::warning::Key mein space, quote, comma ya = hai" || echo "extra characters: no"
       - name: Build debug APK
         env:
           YT_API_KEY: ${{ secrets.YT_API_KEY }}
