@@ -35,8 +35,24 @@ object Remote {
             c.setRequestProperty("Content-Type", if (form) "application/x-www-form-urlencoded" else "application/json")
             c.outputStream.use { it.write(body.toByteArray()) }
         }
-        check(c.responseCode == 200) { "HTTP ${c.responseCode}" }
+        val status = c.responseCode
+        check(status == 200) { "HTTP $status: ${errorText(c)}" }
         return c.inputStream.bufferedReader().use { it.readText() }
+    }
+
+    /** Error body se sirf code/message. Key ya token jaisi lambi strings chhupa di jati hain. */
+    private fun errorText(c: HttpURLConnection): String {
+        val text = runCatching {
+            val json = JSONObject(c.errorStream.bufferedReader().use { it.readText() })
+            val error = json.optJSONObject("error") ?: return@runCatching json.optString("error")
+            val details = error.optJSONArray("details")
+            val reason = (0 until (details?.length() ?: 0))
+                .firstNotNullOfOrNull { details!!.optJSONObject(it)?.optString("reason")?.ifEmpty { null } }
+            listOfNotNull(reason, error.optString("message")).joinToString(" - ")
+        }.getOrDefault("error body nahi mili")
+        return text.replace(Regex("[A-Za-z0-9_./-]{25,}")) { m ->
+            if (m.value.any { it.isLowerCase() }) "[hidden]" else m.value
+        }.take(250)
     }
 
     fun start(context: Context) {
@@ -55,16 +71,18 @@ object Remote {
         worker = thread(isDaemon = true) {
             var wait = 5000L
             while (true) {
-                var step = "Firebase login"
+                var step = "Saved login"
                 val before = "$status|$code|$paired"
                 try {
                     var uid = prefs.getString("uid", "")!!
                     if (uid.isEmpty()) {
+                        step = "Anonymous sign-up"
                         val r = JSONObject(http("https://identitytoolkit.googleapis.com/v1/accounts:signUp?key=$key", "POST", "{\"returnSecureToken\":true}"))
                         uid = r.getString("localId")
                         prefs.edit().putString("uid", uid).putString("refresh", r.getString("refreshToken")).apply()
                     }
                     if (System.currentTimeMillis() - tokenAt > 3000000) {
+                        step = "Token refresh"
                         token = JSONObject(http("https://securetoken.googleapis.com/v1/token?key=$key", "POST",
                             "grant_type=refresh_token&refresh_token=${prefs.getString("refresh", "")}", true)).getString("id_token")
                         tokenAt = System.currentTimeMillis()
@@ -92,7 +110,7 @@ object Remote {
                 } catch (e: Exception) {
                     // e.message UI mein nahi dikhate: usme URL, key ya token ho sakta hai
                     val http = e.message?.takeIf { it.startsWith("HTTP ") }
-                    if (http == "HTTP 401") tokenAt = 0
+                    if (http?.startsWith("HTTP 401") == true) tokenAt = 0
                     status = when {
                         http != null -> "$step fail ($http). Firebase setup aur rules check karein."
                         e is java.io.IOException -> "Internet ya server se connection nahi. Dobara koshish ho rahi hai…"
