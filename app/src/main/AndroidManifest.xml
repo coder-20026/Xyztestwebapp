@@ -9,5 +9,6 @@
             </intent-filter>
         </activity>
         <activity android:name=".ShortsActivity" android:screenOrientation="portrait" />
+        <activity android:name=".LockActivity" />
     </application>
 </manifest>
