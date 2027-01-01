@@ -10,8 +10,15 @@ import kotlin.concurrent.thread
 
 object Remote {
     @Volatile var config = JSONObject()
+    // Register karte hi callback chalta hai, taaki pehle aaya update miss na ho
     @Volatile var onChange: () -> Unit = {}
+        set(value) { field = value; value() }
     @Volatile var code = ""
+    @Volatile var status = "Firebase se connect ho raha hai…"
+    @Volatile var paired = false
+    private var worker: Thread? = null
+
+    fun retry() { worker?.interrupt() }
     private var token = ""
     private var tokenAt = 0L
     private var started = false
@@ -39,9 +46,18 @@ object Remote {
         config = JSONObject(prefs.getString("config", "{}")!!)
         val key = BuildConfig.FIREBASE_API_KEY
         val db = BuildConfig.FIREBASE_DB_URL.trimEnd('/')
-        thread(isDaemon = true) {
+        paired = prefs.getBoolean("paired", false)
+        if (key.isBlank() || db.isBlank()) {
+            status = "Setup adhoora hai: is APK mein Firebase ki values nahi hain."
+            onChange()
+            return
+        }
+        worker = thread(isDaemon = true) {
+            var wait = 5000L
             while (true) {
-                runCatching {
+                var step = "Firebase login"
+                val before = "$status|$code|$paired"
+                try {
                     var uid = prefs.getString("uid", "")!!
                     if (uid.isEmpty()) {
                         val r = JSONObject(http("https://identitytoolkit.googleapis.com/v1/accounts:signUp?key=$key", "POST", "{\"returnSecureToken\":true}"))
@@ -53,22 +69,43 @@ object Remote {
                             "grant_type=refresh_token&refresh_token=${prefs.getString("refresh", "")}", true)).getString("id_token")
                         tokenAt = System.currentTimeMillis()
                     }
+                    step = "Database"
                     val device = http("$db/devices/$uid.json?auth=$token")
                     if (device == "null") {
+                        paired = false
+                        update(prefs, JSONObject())
                         if (code.isEmpty()) {
+                            step = "Pairing code"
                             val next = (100000..999999).random().toString()
                             http("$db/pairing/$next.json?auth=$token", "PUT", "\"$uid\"")
                             code = next
-                            onChange()
                         }
-                        update(prefs, JSONObject())
                     } else {
+                        paired = true
                         code = ""
-                        http("$db/devices/$uid/lastSeen.json?auth=$token", "PUT", "{\".sv\":\"timestamp\"}")
                         update(prefs, JSONObject(device).optJSONObject("config") ?: JSONObject())
+                        http("$db/devices/$uid/lastSeen.json?auth=$token", "PUT", "{\".sv\":\"timestamp\"}")
+                    }
+                    prefs.edit().putBoolean("paired", paired).apply()
+                    status = ""
+                    wait = 5000L
+                } catch (e: Exception) {
+                    // e.message UI mein nahi dikhate: usme URL, key ya token ho sakta hai
+                    val http = e.message?.takeIf { it.startsWith("HTTP ") }
+                    if (http == "HTTP 401") tokenAt = 0
+                    status = when {
+                        http != null -> "$step fail ($http). Firebase setup aur rules check karein."
+                        e is java.io.IOException -> "Internet ya server se connection nahi. Dobara koshish ho rahi hai…"
+                        else -> "$step fail. Firebase ki values check karein."
                     }
                 }
-                Thread.sleep(15000)
+                if ("$status|$code|$paired" != before) onChange()
+                try {
+                    Thread.sleep(if (status.isEmpty()) 15000L else wait)
+                    if (status.isNotEmpty()) wait = (wait * 2).coerceAtMost(60000L)
+                } catch (e: InterruptedException) {
+                    wait = 5000L
+                }
             }
         }
     }
@@ -108,7 +145,9 @@ object Remote {
                 result += video(it.getString("id"), it.getJSONObject("snippet"))
             }
         }
+        var failed = 0
         list.filter { it.getString("type") == channel }.forEach { entry ->
+          runCatching {
             var id = entry.getString("ref")
             if (id.startsWith("@")) id = yt("channels?part=id&forHandle=${URLEncoder.encode(id, "UTF-8")}")[0].getString("id")
             var found = yt("playlistItems?part=snippet&maxResults=50&playlistId=UU${id.drop(2)}").map {
@@ -122,7 +161,9 @@ object Remote {
                 found = found.filter { it.id in short }
             }
             result += found
+          }.onFailure { failed++ }
         }
-        return result.distinctBy { it.id }.also { synchronized(cache) { cache[signature] = it } }
+        check(failed == 0 || result.isNotEmpty()) { "Catalog" }
+        return result.distinctBy { it.id }.also { if (failed == 0) synchronized(cache) { cache[signature] = it } }
     }
 }

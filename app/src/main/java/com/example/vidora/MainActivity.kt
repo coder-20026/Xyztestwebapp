@@ -42,6 +42,8 @@ class MainActivity : ComponentActivity() {
     private var nextPage = ""
     private var loading = false
     private var request = 0
+    private lateinit var banner: TextView
+    private lateinit var empty: TextView
 
     private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
 
@@ -164,10 +166,26 @@ class MainActivity : ComponentActivity() {
         val header = LinearLayout(this)
         header.addView(top, LinearLayout.LayoutParams(0, -2, 1f))
         header.addView(searchIcon)
+        banner = TextView(this).apply {
+            textSize = 16f
+            setPadding(dp(16), dp(10), dp(16), dp(10))
+            setBackgroundColor(Color.rgb(19, 78, 74))
+            setTextColor(Color.WHITE)
+            visibility = View.GONE
+        }
+        empty = TextView(this).apply {
+            textSize = 17f
+            gravity = Gravity.CENTER
+            setPadding(dp(32), dp(32), dp(32), dp(32))
+            setOnClickListener { Remote.retry(); load(true) }
+        }
         page.addView(header)
+        page.addView(banner)
         page.addView(search)
         page.addView(watchBox)
         page.addView(list, LinearLayout.LayoutParams(-1, 0, 1f))
+        page.addView(empty, LinearLayout.LayoutParams(-1, 0, 1f))
+        list.emptyView = empty
         page.addView(nav)
         root.addView(page)
         root.addView(full)
@@ -220,7 +238,6 @@ class MainActivity : ComponentActivity() {
             }
         })
         Remote.start(this)
-        showCode()
     }
 
     private fun card() = LinearLayout(this).apply {
@@ -264,6 +281,7 @@ class MainActivity : ComponentActivity() {
     private fun load(reset: Boolean) {
         val id = ++request
         val text = query
+        if (videos.isEmpty()) empty.text = "Videos load ho rahe hain…"
         thread {
             val result = runCatching {
                 val all = Remote.catalog(false)
@@ -275,8 +293,18 @@ class MainActivity : ComponentActivity() {
                     if (all.none { it.id == pendingId }) closePlayer()
                     videos.clear()
                     videos.addAll(found)
+                    empty.text = when {
+                        all.isNotEmpty() -> "Search se koi approved video nahi mila."
+                        !Remote.paired -> "Videos dekhne ke liye pehle is phone ko pair karein."
+                        else -> "Abhi koi approved video nahi hai. Admin se video ya channel add karwayein."
+                    }
                     adapter.notifyDataSetChanged()
-                }.onFailure { toast("Videos load nahi hue: ${it.message}") }
+                }.onFailure {
+                    closePlayer()
+                    videos.clear()
+                    adapter.notifyDataSetChanged()
+                    empty.text = "Videos load nahi hue. Internet ya YouTube quota check karein.\n\nDobara koshish ke liye tap karein."
+                }
             }
         }
     }
@@ -294,16 +322,19 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
-        Remote.onChange = { runOnUiThread { showCode(); load(true); stopIfNeeded() } }
-        load(true)
+        Remote.onChange = { runOnUiThread { showStatus(); load(true); stopIfNeeded() } }
     }
 
-    private fun showCode() {
-        if (Remote.code.isEmpty()) return
-        android.app.AlertDialog.Builder(this)
-            .setTitle("Family Control pairing")
-            .setMessage("Code: ${Remote.code}\n\nPair karne par admin tay karega ki is app mein kaunse videos chalein, playback band kar sakega aur app ka online time dekh sakega. Manzoor ho tabhi code dein.")
-            .setPositiveButton("OK", null)
-            .show()
+    override fun onPause() {
+        Remote.onChange = {}
+        super.onPause()
+    }
+
+    private fun showStatus() {
+        val lines = mutableListOf<String>()
+        if (!Remote.paired && Remote.code.isNotEmpty()) lines += "Pairing code: ${Remote.code}\nPair karne par admin tay karega ki is app mein kaunse videos chalein, playback band kar sakega aur app ka online time dekh sakega. Manzoor ho tabhi code dein."
+        if (Remote.status.isNotEmpty()) lines += Remote.status
+        banner.text = lines.joinToString("\n\n")
+        banner.visibility = if (lines.isEmpty()) View.GONE else View.VISIBLE
     }
 }

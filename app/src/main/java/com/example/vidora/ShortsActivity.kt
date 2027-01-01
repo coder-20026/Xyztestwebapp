@@ -2,6 +2,7 @@ package com.example.vidora
 
 import android.graphics.Color
 import android.os.Bundle
+import android.view.View
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
@@ -24,6 +25,8 @@ import kotlin.math.abs
 class ShortsActivity : ComponentActivity() {
     private val shorts = mutableListOf<Video>()
     private var index = 0
+    private var request = 0
+    private lateinit var empty: TextView
     private var player: YouTubePlayer? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -47,7 +50,15 @@ class ShortsActivity : ComponentActivity() {
         // Back button player ke upar ki kaali patti mein hai
         page.addView(back, LinearLayout.LayoutParams(-2, -2))
         page.addView(view, LinearLayout.LayoutParams(-1, 0, 1f))
+        empty = TextView(this).apply {
+            text = "Shorts load ho rahe hain…"
+            setTextColor(Color.WHITE)
+            setPadding(48, 24, 48, 24)
+            setOnClickListener { Remote.retry(); load() }
+        }
+        page.addView(empty, 1)
         setContentView(page)
+        Remote.start(this)
         WindowCompat.getInsetsController(window, window.decorView).apply {
             systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
             hide(WindowInsetsCompat.Type.systemBars())
@@ -69,7 +80,6 @@ class ShortsActivity : ComponentActivity() {
                 show(index + 1)
             }
         }, IFramePlayerOptions.Builder(this).controls(1).build())
-        load()
     }
 
     private fun show(i: Int) {
@@ -82,9 +92,11 @@ class ShortsActivity : ComponentActivity() {
     private fun toast(msg: String) = Toast.makeText(this, msg, Toast.LENGTH_LONG).show()
 
     private fun load() {
+        val id = ++request
         thread {
             val result = runCatching { Remote.catalog(true) }
             runOnUiThread {
+                if (id != request) return@runOnUiThread
                 result.onSuccess {
                     val current = shorts.getOrNull(index)?.id
                     shorts.clear()
@@ -94,8 +106,14 @@ class ShortsActivity : ComponentActivity() {
                         player?.pause()
                         show(0)
                     }
-                    if (it.isEmpty()) toast("Koi approved Short nahi hai")
-                }.onFailure { toast("Shorts load nahi hue") }
+                    empty.text = if (Remote.paired) "Abhi koi approved Short nahi hai." else "Pehle Home screen se phone pair karein."
+                    empty.visibility = if (it.isEmpty()) View.VISIBLE else View.GONE
+                }.onFailure {
+                    player?.pause()
+                    shorts.clear()
+                    empty.text = "Shorts load nahi hue. Dobara koshish ke liye tap karein."
+                    empty.visibility = View.VISIBLE
+                }
             }
         }
     }
@@ -103,6 +121,11 @@ class ShortsActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         Remote.onChange = { runOnUiThread { if (Remote.blocked) player?.pause(); load() } }
+    }
+
+    override fun onPause() {
+        Remote.onChange = {}
+        super.onPause()
     }
 }
 
