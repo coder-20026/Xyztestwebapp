@@ -9,10 +9,17 @@
 <select id="type"><option value="channel">Channel link</option><option value="video">Video link</option><option value="shortChannel">Shorts channel link</option><option value="short">Shorts video link</option></select>
 <input id="url" placeholder="YouTube URL"><button onclick="run(add)">Add</button><br>
 <button onclick="run(()=>block(true))">Videos band karo</button> <button onclick="run(()=>block(false))">Videos chalu karo</button></section>
+<section><h3>Lock aur grayscale</h3>
+<button onclick="run(()=>flag('locked',true))">Lock</button> <button onclick="run(()=>flag('locked',false))">Unlock</button>
+<button onclick="run(()=>flag('gray',true))">Grayscale chalu</button> <button onclick="run(()=>flag('gray',false))">Grayscale band</button>
+<input id="pin" type="password" inputmode="numeric" maxlength="6" placeholder="Naya 6 digit PIN"><button onclick="run(setPin)">PIN save</button></section>
+<section><h3>Schedule (India time)</h3><select id="kind"><option value="video">Videos band</option><option value="gray">Grayscale</option><option value="lock">App lock</option></select>
+<label>Start<input id="start" type="time"></label><label>End<input id="end" type="time"></label>
+<button onclick="run(()=>schedule(true))">Schedule lagao</button> <button onclick="run(()=>schedule(false))">Schedule hatao</button></section>
 <div id="list"></div></div>
 <script>
 // Yahan apni Firebase web config ki do values daalein (ye secret nahi hain)
-const API_KEY="AIzaSyCN3yjX9vjf-bhb7XZEZbZZZbgHwYjBZ1s", DB="https://vidora-parental-control-default-rtdb.firebaseio.com/";
+const API_KEY="PASTE_FIREBASE_API_KEY", DB="PASTE_DATABASE_URL";
 let token="",devices={};
 const $=id=>document.getElementById(id), say=t=>$("msg").textContent=t;
 const run=async f=>{try{await f()}catch(e){say("Error: "+e.message)}};
@@ -41,6 +48,19 @@ async function add(){
  const key=type+"_"+ref.replace(/[.#$\[\]\/]/g,",");
  for(const id of ids)await call(`devices/${id}/config/items/${key}`,"PUT",{type,ref,url:$("url").value.trim(),added:Date.now(),both:$("target").value==="both"});
  $("url").value="";say("Add ho gaya");await refresh()}
+async function put(path,value){
+ const ids=targets();if(!ids.length)throw Error("Pehle device pair karein");
+ for(const id of ids)await call(`devices/${id}/config/${path}`,"PUT",value);say("Save ho gaya");await refresh()}
+async function flag(name,v){if(name==="locked"&&v&&!confirm("App lock karein?"))return;await put(name,v)}
+async function schedule(on){
+ const start=$("start").value,end=$("end").value;if(on&&(!start||!end||start===end))throw Error("Start aur end time sahi daalein");
+ await put("schedules/"+$("kind").value,{on,start,end})}
+async function setPin(){
+ const pin=$("pin").value;if(!/^\d{6}$/.test(pin))throw Error("PIN 6 digit ka ho");
+ const hex=a=>[...new Uint8Array(a)].map(b=>b.toString(16).padStart(2,"0")).join(""),salt=hex(crypto.getRandomValues(new Uint8Array(16))),enc=new TextEncoder();
+ const key=await crypto.subtle.importKey("raw",enc.encode(pin),"PBKDF2",false,["deriveBits"]);
+ const bits=await crypto.subtle.deriveBits({name:"PBKDF2",hash:"SHA-1",salt:enc.encode(salt),iterations:100000},key,160);
+ await put("pin",{salt,hash:hex(bits)});$("pin").value=""}
 async function block(v){for(const id of targets())await call(`devices/${id}/config/blocked`,"PUT",v);say("Command bhej di");await refresh()}
 function el(tag,text,parent){const e=document.createElement(tag);e.textContent=text;parent.append(e);return e}
 async function refresh(){
@@ -50,7 +70,7 @@ async function refresh(){
  $("list").replaceChildren();
  for(const[id,d]of Object.entries(devices)){
   const s=el("section","",$("list"));el("h3",d.name+(Date.now()-d.lastSeen<45000?" 🟢 online":" ⚪ offline"),s);
-  el("small",`ID: ${id} · Last: ${d.lastSeen?new Date(d.lastSeen).toLocaleString("en-IN"):"-"} · Videos ${d.config?.blocked?"band":"chalu"}`,s);
+  el("small",`ID: ${id} · Last: ${d.lastSeen?new Date(d.lastSeen).toLocaleString("en-IN"):"-"} · Videos ${d.config?.blocked?"band":"chalu"} · Lock ${d.config?.locked?"on":"off"} · Gray ${d.config?.gray?"on":"off"} · Schedules: ${Object.entries(d.config?.schedules||{}).filter(([k,s])=>s.on).map(([k,s])=>k+" "+s.start+"-"+s.end).join(", ")||"koi nahi"}`,s);
   const ul=el("ul","",s);
   for(const[key,i]of Object.entries(d.config?.items||{})){
    const li=el("li","",ul);if(!/channel/i.test(i.type))el("img","",li).src=`https://i.ytimg.com/vi/${i.ref}/mqdefault.jpg`;
