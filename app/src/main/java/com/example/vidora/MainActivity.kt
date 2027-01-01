@@ -28,7 +28,9 @@ import kotlin.concurrent.thread
 
 data class Video(val id: String, val title: String, val channel: String, val thumb: String)
 
-class MainActivity : ComponentActivity() {
+class MainActivity : GuardActivity() {
+    override fun onTick() { if (Remote.blocked) closePlayer() }
+
     private val videos = mutableListOf<Video>()
     private lateinit var adapter: BaseAdapter
     private lateinit var playerView: YouTubePlayerView

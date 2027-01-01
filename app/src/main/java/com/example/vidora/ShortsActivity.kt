@@ -22,7 +22,9 @@ import java.net.URL
 import kotlin.concurrent.thread
 import kotlin.math.abs
 
-class ShortsActivity : ComponentActivity() {
+class ShortsActivity : GuardActivity() {
+    override fun onTick() { if (Remote.blocked) player?.pause() }
+
     private val shorts = mutableListOf<Video>()
     private var index = 0
     private var request = 0

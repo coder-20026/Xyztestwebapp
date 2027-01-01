@@ -23,7 +23,7 @@ object Remote {
     private var tokenAt = 0L
     private var started = false
 
-    val blocked get() = config.optBoolean("blocked")
+    val blocked get() = config.optBoolean("blocked") || scheduled("video")
 
     private fun http(url: String, method: String = "GET", body: String? = null, form: Boolean = false): String {
         val c = URL(url).openConnection() as HttpURLConnection
