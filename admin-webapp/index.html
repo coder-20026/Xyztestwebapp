@@ -1,0 +1,59 @@
+<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Family Control</title>
+<style>:root{color-scheme:light dark}body{font:16px system-ui;max-width:600px;margin:auto;padding:12px}input,select,button{font:inherit;padding:10px;margin:4px 0;box-sizing:border-box}input,select{width:100%}section,li{border:1px solid #8885;border-radius:10px;padding:10px;margin:8px 0;list-style:none;overflow-wrap:anywhere}ul{padding:0}img{width:120px;display:block}</style>
+<h2>Family Control</h2><p id="msg"></p>
+<section id="login"><input id="email" type="email" placeholder="Admin email"><input id="pass" type="password" placeholder="Password"><button onclick="run(login)">Login</button></section>
+<div id="app" hidden>
+<section><h3>Add device</h3><input id="code" placeholder="6 digit code"><input id="name" placeholder="Name (Child Phone)"><button onclick="run(pair)">Pair</button></section>
+<section><h3>Content and video control</h3><select id="target"></select>
+<select id="type"><option value="channel">Channel link</option><option value="video">Video link</option><option value="shortChannel">Shorts channel link</option><option value="short">Shorts video link</option></select>
+<input id="url" placeholder="YouTube URL"><button onclick="run(add)">Add</button><br>
+<button onclick="run(()=>block(true))">Videos band karo</button> <button onclick="run(()=>block(false))">Videos chalu karo</button></section>
+<div id="list"></div></div>
+<script>
+// Yahan apni Firebase web config ki do values daalein (ye secret nahi hain)
+const API_KEY="PASTE_FIREBASE_API_KEY", DB="PASTE_DATABASE_URL";
+let token="",devices={};
+const $=id=>document.getElementById(id), say=t=>$("msg").textContent=t;
+const run=async f=>{try{await f()}catch(e){say("Error: "+e.message)}};
+async function call(path,method="GET",body){
+ const r=await fetch(`${DB.replace(/\/$/,"")}/${path}.json?auth=${token}`,{method,body:body===undefined?undefined:JSON.stringify(body)});
+ if(!r.ok)throw Error("Database "+r.status);return r.json()}
+async function login(){
+ const r=await fetch("https://identitytoolkit.googleapis.com/v1/accounts:signInWithPassword?key="+API_KEY,{method:"POST",body:JSON.stringify({email:$("email").value,password:$("pass").value,returnSecureToken:true})});
+ const j=await r.json();if(!r.ok)throw Error(j.error.message);
+ token=j.idToken;$("login").hidden=true;$("app").hidden=false;say("");await refresh();setInterval(()=>run(refresh),20000)}
+const targets=()=>$("target").value==="both"?Object.keys(devices):[$("target").value].filter(Boolean);
+async function pair(){
+ const code=$("code").value.trim();if(!/^\d{6}$/.test(code))throw Error("6 digit code daalein");
+ const uid=await call("pairing/"+code);if(!uid)throw Error("Code nahi mila");
+ await call("devices/"+uid+"/name","PUT",$("name").value.trim()||"Device");
+ await call("pairing/"+code,"DELETE");say("Device pair ho gaya");await refresh()}
+function parse(type,text){
+ const u=new URL(text.trim());
+ if(!/^(www\.|m\.)?(youtube\.com|youtu\.be)$/.test(u.hostname))throw Error("YouTube link nahi hai");
+ let m;
+ if(/channel/i.test(type)){m=u.pathname.match(/^\/(?:channel\/(UC[\w-]{22})|(@[^\/]+))/);if(m)return m[1]||decodeURIComponent(m[2])}
+ else{const id=u.hostname==="youtu.be"?u.pathname.slice(1):u.searchParams.get("v")||(u.pathname.match(/^\/(?:shorts|live)\/([^\/]+)/)||[])[1];if(/^[\w-]{11}$/.test(id||""))return id}
+ throw Error("Is category ke liye link sahi nahi hai")}
+async function add(){
+ const type=$("type").value,ref=parse(type,$("url").value),ids=targets();if(!ids.length)throw Error("Pehle device pair karein");
+ const key=type+"_"+ref.replace(/[.#$\[\]\/]/g,",");
+ for(const id of ids)await call(`devices/${id}/config/items/${key}`,"PUT",{type,ref,url:$("url").value.trim(),added:Date.now(),both:$("target").value==="both"});
+ $("url").value="";say("Add ho gaya");await refresh()}
+async function block(v){for(const id of targets())await call(`devices/${id}/config/blocked`,"PUT",v);say("Command bhej di");await refresh()}
+function el(tag,text,parent){const e=document.createElement(tag);e.textContent=text;parent.append(e);return e}
+async function refresh(){
+ devices=await call("devices")||{};const old=$("target").value;$("target").replaceChildren();
+ for(const[id,d]of Object.entries(devices))el("option",d.name,$("target")).value=id;
+ el("option","Sabhi devices",$("target")).value="both";if(old)$("target").value=old;
+ $("list").replaceChildren();
+ for(const[id,d]of Object.entries(devices)){
+  const s=el("section","",$("list"));el("h3",d.name+(Date.now()-d.lastSeen<45000?" 🟢 online":" ⚪ offline"),s);
+  el("small",`ID: ${id} · Last: ${d.lastSeen?new Date(d.lastSeen).toLocaleString("en-IN"):"-"} · Videos ${d.config?.blocked?"band":"chalu"}`,s);
+  const ul=el("ul","",s);
+  for(const[key,i]of Object.entries(d.config?.items||{})){
+   const li=el("li","",ul);if(!/channel/i.test(i.type))el("img","",li).src=`https://i.ytimg.com/vi/${i.ref}/mqdefault.jpg`;
+   el("div",`${i.type}: ${i.url} (${new Date(i.added).toLocaleDateString("en-IN")})`,li);
+   el("button","Delete",li).onclick=()=>run(async()=>{if(!confirm("Delete karein?"))return;for(const x of i.both?Object.keys(devices):[id])await call(`devices/${x}/config/items/${key}`,"DELETE");await refresh()})}}}
+</script>

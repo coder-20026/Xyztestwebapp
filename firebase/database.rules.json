@@ -1,0 +1,7 @@
+{"rules":{
+ ".read":"auth != null && auth.uid === 'ADMIN_UID'",
+ ".write":"auth != null && auth.uid === 'ADMIN_UID'",
+ "pairing":{"$code":{".write":"auth != null && !data.exists() && newData.val() === auth.uid"}},
+ "devices":{"$uid":{".read":"auth != null && auth.uid === $uid",
+  "lastSeen":{".write":"auth != null && auth.uid === $uid && data.parent().exists()"}}}
+}}
