@@ -1,6 +1,6 @@
 {"rules":{
- ".read":"auth != null && auth.uid === 'ADMIN_UID'",
- ".write":"auth != null && auth.uid === 'ADMIN_UID'",
+ ".read":"auth != null && auth.uid === 'HzX2mAZHutX5qWzTCz3hMSexnTJ2'",
+ ".write":"auth != null && auth.uid === 'HzX2mAZHutX5qWzTCz3hMSexnTJ2'",
  "pairing":{"$code":{".write":"auth != null && !data.exists() && newData.val() === auth.uid"}},
  "devices":{"$uid":{".read":"auth != null && auth.uid === $uid",
   "lastSeen":{".write":"auth != null && auth.uid === $uid && data.parent().exists()"}}}
